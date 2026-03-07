@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+python-jose[cryptography]
+passlib[bcrypt]
+email-validator
+openai
+pymongo
+python-dotenv
+duckduckgo-search
+pymupdf

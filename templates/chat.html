@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>dx0rx | AI Chat</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css"
+    />
+    <link rel="stylesheet" href="/static/css/styles.css" />
+  </head>
+  <body class="chat-page">
+    <main class="chat-main single-chat ai-shell">
+      <header class="chat-header">
+        <div class="header-title">
+          <div class="brand-chip">dx0rx</div>
+          <p class="header-credit" data-i18n="assistant_tagline">
+            Smart private AI assistant
+          </p>
+        </div>
+        <div class="header-actions">
+          <button
+            id="account-menu-btn"
+            class="secondary"
+            type="button"
+            data-i18n="menu_btn"
+          >
+            القائمة
+          </button>
+          <div id="account-menu" class="account-menu hidden">
+            <p id="credit-info" class="menu-credit">Credits: --/--</p>
+            <button
+              class="lang-switch secondary"
+              data-lang-toggle
+              type="button"
+            >
+              EN
+            </button>
+            <a
+              href="/admin"
+              id="admin-link"
+              class="secondary hidden menu-link"
+              data-i18n="admin_panel_link"
+              >لوحة الأدمن</a
+            >
+            <button id="logout-btn" class="secondary" data-i18n="logout_btn">
+              تسجيل خروج
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section id="chat-messages" class="chat-messages"></section>
+
+      <section class="composer">
+        <div class="upload-row">
+          <label for="files-input" class="file-label" data-i18n="upload_label"
+            >رفع صور / ملفات / PDF</label
+          >
+          <input
+            id="files-input"
+            class="file-input-hidden"
+            type="file"
+            multiple
+          />
+          <span
+            id="files-label"
+            class="files-label"
+            data-i18n="no_file_selected"
+            >لم يتم اختيار ملفات</span
+          >
+          <span id="upload-status"></span>
+        </div>
+        <form id="chat-form" class="composer-form">
+          <textarea
+            id="chat-input"
+            rows="3"
+            data-i18n-placeholder="chat_placeholder"
+            placeholder="اكتب رسالتك هنا..."
+            required
+          ></textarea>
+          <button type="submit" data-i18n="send_btn">إرسال</button>
+        </form>
+      </section>
+
+      <footer class="site-footer">
+        <span>© dx0rx</span>
+        <a
+          href="https://github.com/dx0rz"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+        <a
+          href="https://www.instagram.com/dx0rz/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Instagram</a
+        >
+      </footer>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+    <script src="/static/js/i18n.js"></script>
+    <script src="/static/js/chat.js"></script>
+  </body>
+</html>

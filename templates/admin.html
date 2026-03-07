@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>لوحة الأدمن | dx0rx</title>
+    <link rel="stylesheet" href="/static/css/styles.css" />
+  </head>
+  <body class="admin-page">
+    <header class="admin-header">
+      <div>
+        <div class="brand-chip">dx0rx</div>
+        <h1 data-i18n="admin_title">لوحة تحكم الأدمن</h1>
+        <p class="muted" data-i18n="admin_subtitle">
+          إدارة المستخدمين، الدعوات، والقيود من مكان واحد
+        </p>
+      </div>
+      <div class="header-actions">
+        <button class="lang-switch" data-lang-toggle type="button">EN</button>
+        <a href="/chat" class="secondary" data-i18n="chat_link">الشات</a>
+        <button id="logout-btn" class="secondary" data-i18n="logout_btn">
+          تسجيل خروج
+        </button>
+      </div>
+    </header>
+
+    <section class="stats-grid" id="stats-grid"></section>
+
+    <section class="admin-panel">
+      <h2 data-i18n="users_mgmt">إدارة المستخدمين</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="user_col">المستخدم</th>
+              <th data-i18n="role_col">الدور</th>
+              <th data-i18n="status_col">الحالة</th>
+              <th>Credits</th>
+              <th data-i18n="actions_col">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-panel">
+      <h2 data-i18n="invites_title">أكواد الدعوة</h2>
+      <form id="invite-form" class="inline-form">
+        <input
+          type="text"
+          id="invite_code"
+          maxlength="40"
+          data-i18n-placeholder="invite_custom_placeholder"
+          placeholder="اكتب كود مخصص (اختياري)"
+        />
+        <input
+          type="number"
+          id="max_uses"
+          min="1"
+          value="1"
+          data-i18n-placeholder="max_uses_placeholder"
+          placeholder="عدد الاستخدامات"
+        />
+        <input
+          type="number"
+          id="expires_in_days"
+          min="1"
+          value="30"
+          data-i18n-placeholder="expires_placeholder"
+          placeholder="أيام الانتهاء"
+        />
+        <button type="submit" data-i18n="create_invite_btn">إنشاء كود</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="code_col">الكود</th>
+              <th data-i18n="usage_col">الاستخدام</th>
+              <th data-i18n="expires_col">ينتهي</th>
+              <th data-i18n="status_col">الحالة</th>
+              <th data-i18n="actions_col">إجراء</th>
+            </tr>
+          </thead>
+          <tbody id="invites-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>© dx0rx</span>
+      <a
+        href="https://github.com/dx0rz"
+        target="_blank"
+        rel="noopener noreferrer"
+        >GitHub</a
+      >
+      <a
+        href="https://www.instagram.com/dx0rz/"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Instagram</a
+      >
+    </footer>
+
+    <p id="admin-error" class="error-text"></p>
+    <script src="/static/js/i18n.js"></script>
+    <script src="/static/js/admin.js"></script>
+  </body>
+</html>
