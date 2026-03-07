@@ -750,7 +750,7 @@ async def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depen
             save_message(current_user["_id"], session_id, "assistant", final_text)
             update_user_memory(current_user["_id"], payload.message)
             sessions_col.update_one(
-                {"_id": session_id},
+                {"_id": session_id, "user_id": current_user["_id"]},
                 {
                     "$set": {
                         "updated_at": utc_now(),
