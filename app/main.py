@@ -78,8 +78,8 @@ OPENAI_API_KEY = (
     or os.getenv("GITHUB_TOKEN")
 )
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://models.inference.ai.azure.com")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
-DEFAULT_DAILY_LIMIT = int(os.getenv("DEFAULT_DAILY_LIMIT", "50"))
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+DEFAULT_DAILY_LIMIT = int(os.getenv("DEFAULT_DAILY_LIMIT", "200"))
 MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "14000"))
 ALLOW_SELF_INVITE_CREATE = os.getenv("ALLOW_SELF_INVITE_CREATE", "false").lower() == "true"
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "")
