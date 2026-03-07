@@ -45,10 +45,31 @@ async function apiPost(url, payload) {
 }
 
 const errorLabel = document.getElementById("admin-error");
+const passwordModal = document.getElementById("password-modal");
+const passwordModalTarget = document.getElementById("password-modal-target");
+const newPasswordInput = document.getElementById("new-password");
+const confirmPasswordInput = document.getElementById("confirm-password");
+const passwordSaveBtn = document.getElementById("password-save-btn");
+const passwordCancelBtn = document.getElementById("password-cancel-btn");
 let me = null;
+let passwordTargetUserId = null;
 
 function setError(message) {
   errorLabel.textContent = message || "";
+}
+
+function openPasswordModal(user) {
+  passwordTargetUserId = user.id;
+  passwordModalTarget.textContent = `${user.username} (${user.email})`;
+  newPasswordInput.value = "";
+  confirmPasswordInput.value = "";
+  passwordModal.classList.remove("hidden");
+  setTimeout(() => newPasswordInput.focus(), 0);
+}
+
+function closePasswordModal() {
+  passwordTargetUserId = null;
+  passwordModal.classList.add("hidden");
 }
 
 function renderStats(stats) {
@@ -82,23 +103,30 @@ function renderUsers(items) {
 
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td>${user.username}<br/><small>${user.email}</small></td>
-      <td>
+      <td data-label="${t("user_col")}">
+        <div class="user-cell">
+          <strong>${user.username}</strong>
+          <small>${user.email}</small>
+        </div>
+      </td>
+      <td data-label="${t("role_col")}">
         <select class="role-select" data-id="${user.id}">
           <option value="user" ${user.role === "user" ? "selected" : ""}>user</option>
           <option value="admin" ${user.role === "admin" ? "selected" : ""}>admin</option>
         </select>
       </td>
-      <td>${statusText}</td>
-      <td>
+      <td data-label="${t("status_col")}"><span class="status-pill ${user.is_blocked ? "blocked" : "active"}">${statusText}</span></td>
+      <td data-label="Credits">
         <input type="number" min="1" class="limit-input" data-id="${user.id}" value="${user.daily_limit}" />
-        <small>${user.used_today}/${user.daily_limit}</small>
+        <small class="credits-hint">${user.used_today}/${user.daily_limit}</small>
       </td>
-      <td>
-        <button class="toggle-block" data-id="${user.id}" data-state="${user.is_blocked}">${blockText}</button>
-        <button class="save-user" data-id="${user.id}">${t("save_btn")}</button>
-        <button class="reset-password" data-id="${user.id}">${t("change_password_btn")}</button>
-        <button class="delete-user danger" data-id="${user.id}" ${me?.id === user.id ? "disabled" : ""}>${t("delete_user_btn")}</button>
+      <td data-label="${t("actions_col")}">
+        <div class="action-group">
+          <button class="toggle-block secondary" data-id="${user.id}" data-state="${user.is_blocked}">${blockText}</button>
+          <button class="save-user" data-id="${user.id}">${t("save_btn")}</button>
+          <button class="reset-password" data-id="${user.id}">${t("change_password_btn")}</button>
+          <button class="delete-user danger" data-id="${user.id}" ${me?.id === user.id ? "disabled" : ""}>${t("delete_user_btn")}</button>
+        </div>
       </td>
     `;
     tbody.appendChild(row);
@@ -160,28 +188,12 @@ function renderUsers(items) {
   document.querySelectorAll(".reset-password").forEach((button) => {
     button.addEventListener("click", async () => {
       const userId = button.dataset.id;
-      const first = window.prompt(t("enter_new_password"), "");
-      if (first === null) {
+      const user = items.find((item) => item.id === userId);
+      if (!user) {
+        setError(t("request_failed"));
         return;
       }
-      const second = window.prompt(t("confirm_new_password"), "");
-      if (second === null) {
-        return;
-      }
-      if (first !== second) {
-        setError(t("password_mismatch"));
-        return;
-      }
-
-      try {
-        await apiPost(`/api/admin/users/${userId}/password`, {
-          new_password: first,
-        });
-        setError("");
-        alert(t("password_updated"));
-      } catch (error) {
-        setError(error.message);
-      }
+      openPasswordModal(user);
     });
   });
 }
@@ -193,13 +205,15 @@ function renderInvites(items) {
     const status = invite.is_active ? t("invite_active") : t("invite_disabled");
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td>${invite.code}</td>
-      <td>${invite.uses}/${invite.max_uses}</td>
-      <td>${invite.expires_at ? new Date(invite.expires_at).toLocaleString() : "--"}</td>
-      <td>${status}</td>
-      <td>
-        <button class="toggle-invite" data-id="${invite.id || invite._id}">${t("toggle_btn")}</button>
-        <button class="delete-invite danger" data-id="${invite.id || invite._id}">${t("delete_btn")}</button>
+      <td data-label="${t("code_col")}"><code>${invite.code}</code></td>
+      <td data-label="${t("usage_col")}">${invite.uses}/${invite.max_uses}</td>
+      <td data-label="${t("expires_col")}">${invite.expires_at ? new Date(invite.expires_at).toLocaleString() : "--"}</td>
+      <td data-label="${t("status_col")}"><span class="status-pill ${invite.is_active ? "active" : "blocked"}">${status}</span></td>
+      <td data-label="${t("actions_col")}">
+        <div class="action-group action-group-small">
+          <button class="toggle-invite secondary" data-id="${invite.id || invite._id}">${t("toggle_btn")}</button>
+          <button class="delete-invite danger" data-id="${invite.id || invite._id}">${t("delete_btn")}</button>
+        </div>
       </td>
     `;
     tbody.appendChild(row);
@@ -274,6 +288,41 @@ document
 document.getElementById("logout-btn").addEventListener("click", async () => {
   await fetch("/api/auth/logout", { method: "POST" });
   window.location.href = "/";
+});
+
+passwordSaveBtn.addEventListener("click", async () => {
+  const first = newPasswordInput.value;
+  const second = confirmPasswordInput.value;
+  if (!passwordTargetUserId) {
+    return;
+  }
+  if (!first || !second) {
+    setError(t("password_required"));
+    return;
+  }
+  if (first !== second) {
+    setError(t("password_mismatch"));
+    return;
+  }
+
+  try {
+    await apiPost(`/api/admin/users/${passwordTargetUserId}/password`, {
+      new_password: first,
+    });
+    closePasswordModal();
+    setError("");
+    alert(t("password_updated"));
+  } catch (error) {
+    setError(error.message);
+  }
+});
+
+passwordCancelBtn.addEventListener("click", closePasswordModal);
+
+passwordModal.addEventListener("click", (event) => {
+  if (event.target === passwordModal) {
+    closePasswordModal();
+  }
 });
 
 window.addEventListener("storage", (event) => {

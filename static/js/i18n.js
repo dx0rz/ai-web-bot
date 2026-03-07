@@ -71,6 +71,8 @@ const I18N_MESSAGES = {
     confirm_new_password: "أعد إدخال كلمة المرور الجديدة",
     password_mismatch: "كلمتا المرور غير متطابقتين",
     password_updated: "تم تحديث كلمة المرور بنجاح",
+    password_required: "يرجى إدخال كلمة المرور الجديدة مرتين",
+    cancel_btn: "إلغاء",
   },
   en: {
     login_title: "Secure Sign In",
@@ -145,6 +147,8 @@ const I18N_MESSAGES = {
     confirm_new_password: "Re-enter the new password",
     password_mismatch: "Passwords do not match",
     password_updated: "Password updated successfully",
+    password_required: "Please enter the new password in both fields",
+    cancel_btn: "Cancel",
   },
 };
 
