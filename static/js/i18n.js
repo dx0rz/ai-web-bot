@@ -66,6 +66,11 @@ const I18N_MESSAGES = {
     confirm_delete_user: "هل تريد حذف هذا المستخدم وكل بياناته نهائياً؟",
     cannot_access_admin: "لا يمكنك الوصول إلى لوحة الأدمن",
     delete_user_btn: "حذف المستخدم",
+    change_password_btn: "تغيير كلمة المرور",
+    enter_new_password: "ادخل كلمة المرور الجديدة",
+    confirm_new_password: "أعد إدخال كلمة المرور الجديدة",
+    password_mismatch: "كلمتا المرور غير متطابقتين",
+    password_updated: "تم تحديث كلمة المرور بنجاح",
   },
   en: {
     login_title: "Secure Sign In",
@@ -135,6 +140,11 @@ const I18N_MESSAGES = {
     confirm_delete_user: "Delete this user and all related data permanently?",
     cannot_access_admin: "You cannot access admin panel",
     delete_user_btn: "Delete User",
+    change_password_btn: "Change Password",
+    enter_new_password: "Enter the new password",
+    confirm_new_password: "Re-enter the new password",
+    password_mismatch: "Passwords do not match",
+    password_updated: "Password updated successfully",
   },
 };
 

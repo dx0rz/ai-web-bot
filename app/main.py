@@ -150,6 +150,10 @@ class UserUpdatePayload(BaseModel):
     role: Optional[str] = None
 
 
+class AdminPasswordUpdatePayload(BaseModel):
+    new_password: str
+
+
 class UserOut(BaseModel):
     id: str
     username: str
@@ -839,6 +843,41 @@ def admin_update_user(user_id: str, payload: UserUpdatePayload, admin_user: Dict
         updates["role"] = payload.role
 
     users_col.update_one({"_id": target_id}, {"$set": updates})
+    return {"ok": True}
+
+
+@app.post("/api/admin/users/{user_id}/password")
+def admin_change_user_password(
+    user_id: str,
+    payload: AdminPasswordUpdatePayload,
+    admin_user: Dict[str, Any] = Depends(get_admin_user),
+) -> Dict[str, Any]:
+    del admin_user
+    try:
+        target_id = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid user id")
+
+    target_user = users_col.find_one({"_id": target_id})
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    password = (payload.new_password or "").strip()
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    if len(password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="Password is too long (max 72 bytes)")
+
+    users_col.update_one(
+        {"_id": target_id},
+        {
+            "$set": {
+                "password_hash": hash_password(password),
+                "updated_at": utc_now(),
+                "is_blocked": False,
+            }
+        },
+    )
     return {"ok": True}
 
 

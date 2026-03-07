@@ -97,6 +97,7 @@ function renderUsers(items) {
       <td>
         <button class="toggle-block" data-id="${user.id}" data-state="${user.is_blocked}">${blockText}</button>
         <button class="save-user" data-id="${user.id}">${t("save_btn")}</button>
+        <button class="reset-password" data-id="${user.id}">${t("change_password_btn")}</button>
         <button class="delete-user danger" data-id="${user.id}" ${me?.id === user.id ? "disabled" : ""}>${t("delete_user_btn")}</button>
       </td>
     `;
@@ -150,6 +151,34 @@ function renderUsers(items) {
       try {
         await apiDelete(`/api/admin/users/${button.dataset.id}`);
         await loadAll();
+      } catch (error) {
+        setError(error.message);
+      }
+    });
+  });
+
+  document.querySelectorAll(".reset-password").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const userId = button.dataset.id;
+      const first = window.prompt(t("enter_new_password"), "");
+      if (first === null) {
+        return;
+      }
+      const second = window.prompt(t("confirm_new_password"), "");
+      if (second === null) {
+        return;
+      }
+      if (first !== second) {
+        setError(t("password_mismatch"));
+        return;
+      }
+
+      try {
+        await apiPost(`/api/admin/users/${userId}/password`, {
+          new_password: first,
+        });
+        setError("");
+        alert(t("password_updated"));
       } catch (error) {
         setError(error.message);
       }
