@@ -194,11 +194,17 @@ def object_id_to_str(document: Dict[str, Any]) -> Dict[str, Any]:
 
 def serialize_user_out(user_document: Dict[str, Any]) -> Dict[str, Any]:
     user = object_id_to_str(user_document)
+    raw_email = user.get("email")
+    email_value: Optional[str] = None
+    if isinstance(raw_email, str):
+        normalized = raw_email.strip().lower()
+        if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", normalized):
+            email_value = normalized
     return {
         "id": str(user.get("id") or user.get("_id") or ""),
         "username": str(user.get("username") or ""),
         "role": str(user.get("role") or "user"),
-        "email": user.get("email"),
+        "email": email_value,
     }
 
 
@@ -225,7 +231,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return password_context.verify(password, password_hash)
+    try:
+        if not password_hash:
+            return False
+        return password_context.verify(password, password_hash)
+    except Exception:
+        return False
 
 
 def get_token_from_request(
