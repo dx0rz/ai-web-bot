@@ -5,6 +5,7 @@ import secrets
 import base64
 import warnings
 import re
+import bcrypt
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncGenerator, Dict, List, Optional
@@ -227,15 +228,28 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 def hash_password(password: str) -> str:
-    return password_context.hash(password)
+    try:
+        return password_context.hash(password)
+    except Exception:
+        return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    normalized_hash = (password_hash or "").strip()
+    if not normalized_hash:
+        return False
+
     try:
-        if not password_hash:
-            return False
-        return password_context.verify(password, password_hash)
+        return password_context.verify(password, normalized_hash)
     except Exception:
+        try:
+            if normalized_hash.startswith("$2"):
+                return bcrypt.checkpw(
+                    password.encode("utf-8"),
+                    normalized_hash.encode("utf-8"),
+                )
+        except Exception:
+            return False
         return False
 
 

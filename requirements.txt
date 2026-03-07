@@ -4,6 +4,7 @@ jinja2
 python-multipart
 python-jose[cryptography]
 passlib[bcrypt]
+bcrypt
 email-validator
 openai
 pymongo
