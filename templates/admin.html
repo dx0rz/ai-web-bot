@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/static/css/styles.css" />
   </head>
   <body class="admin-page">
+    {% if demo_enabled %}<p class="auth-footer"><a href="/admin/demo">Demo controls</a></p>{% endif %}
     <div class="admin-shell">
       <header class="admin-header">
         <div class="admin-title-wrap">
