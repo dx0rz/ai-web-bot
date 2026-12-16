@@ -13,38 +13,18 @@ const filesLabel = document.getElementById("files-label");
 const accountMenuBtn = document.getElementById("account-menu-btn");
 const accountMenu = document.getElementById("account-menu");
 
-marked.setOptions({
-  gfm: true,
-  breaks: true,
-  highlight(code, language) {
-    if (language && hljs.getLanguage(language)) {
-      return hljs.highlight(code, { language }).value;
-    }
-    return hljs.highlightAuto(code).value;
-  },
-});
-
-function escapeHtml(unsafeText) {
-  return unsafeText
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
-function renderMarkdown(text) {
-  return marked.parse(text || "");
-}
-
 function addMessage(role, text, options = {}) {
   const messageWrapper = document.createElement("article");
   messageWrapper.className = `message ${role}`;
   const roleLabel = role === "user" ? t("you_role") : t("assistant_role");
-  messageWrapper.innerHTML = `
-    <div class="message-role">${roleLabel}</div>
-    <div class="message-content">${options.raw ? escapeHtml(text) : renderMarkdown(text)}</div>
-  `;
+  const label = document.createElement("div");
+  label.className = "message-role";
+  label.textContent = roleLabel;
+  const content = document.createElement("div");
+  content.className = "message-content";
+  content.dir = "auto";
+  content.textContent = text;
+  messageWrapper.append(label, content);
   chatMessagesElement.appendChild(messageWrapper);
   chatMessagesElement.scrollTop = chatMessagesElement.scrollHeight;
   return messageWrapper;
@@ -219,7 +199,7 @@ async function streamMessage(userText) {
     body: JSON.stringify({
       message: userText,
       session_id: currentSessionId,
-      use_web_search: true,
+      use_web_search: false,
     }),
   });
 
@@ -233,6 +213,7 @@ async function streamMessage(userText) {
   const decoder = new TextDecoder();
   let buffer = "";
   let fullText = "";
+  let streamFailed = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -257,7 +238,7 @@ async function streamMessage(userText) {
 
       if (payload.type === "token") {
         fullText += payload.value;
-        contentNode.innerHTML = renderMarkdown(fullText);
+        contentNode.textContent = fullText;
         chatMessagesElement.scrollTop = chatMessagesElement.scrollHeight;
       } else if (payload.type === "meta") {
         currentSessionId = payload.session_id || currentSessionId;
@@ -266,11 +247,12 @@ async function streamMessage(userText) {
           limit: payload.limit,
         });
       } else if (payload.type === "error") {
+        streamFailed = true;
         contentNode.textContent = payload.message;
       }
     }
   }
-  await refreshSessions();
+  if (fullText && !streamFailed) await refreshSessions();
 }
 
 chatForm.addEventListener("submit", async (event) => {
@@ -279,11 +261,16 @@ chatForm.addEventListener("submit", async (event) => {
   if (!text) {
     return;
   }
+  const send = chatForm.querySelector("button[type=submit]");
+  if (send.disabled) return;
+  send.disabled = true;
   chatInput.value = "";
   try {
     await streamMessage(text);
   } catch (error) {
     addMessage("assistant", error.message || t("generic_error"), { raw: true });
+  } finally {
+    send.disabled = false;
   }
 });
 
