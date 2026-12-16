@@ -544,3 +544,5 @@ select,
     min-height: 44px;
   }
 }
+
+.message-content { white-space: pre-wrap; overflow-wrap: anywhere; }
