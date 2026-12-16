@@ -1,3 +1,6 @@
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
 const t = window.appI18n?.t || ((key) => key);
 
 async function apiGet(url) {
@@ -60,7 +63,7 @@ function setError(message) {
 
 function openPasswordModal(user) {
   passwordTargetUserId = user.id;
-  passwordModalTarget.textContent = `${user.username} (${user.email})`;
+  passwordModalTarget.textContent = `${escapeHtml(user.username)} (${escapeHtml(user.email)})`;
   newPasswordInput.value = "";
   confirmPasswordInput.value = "";
   passwordModal.classList.remove("hidden");
@@ -105,8 +108,8 @@ function renderUsers(items) {
     row.innerHTML = `
       <td data-label="${t("user_col")}">
         <div class="user-cell">
-          <strong>${user.username}</strong>
-          <small>${user.email}</small>
+          <strong>${escapeHtml(user.username)}</strong>
+          <small>${escapeHtml(user.email)}</small>
         </div>
       </td>
       <td data-label="${t("role_col")}">
@@ -205,7 +208,7 @@ function renderInvites(items) {
     const status = invite.is_active ? t("invite_active") : t("invite_disabled");
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td data-label="${t("code_col")}"><code>${invite.code}</code></td>
+      <td data-label="${t("code_col")}"><code>${escapeHtml(invite.code)}</code></td>
       <td data-label="${t("usage_col")}">${invite.uses}/${invite.max_uses}</td>
       <td data-label="${t("expires_col")}">${invite.expires_at ? new Date(invite.expires_at).toLocaleString() : "--"}</td>
       <td data-label="${t("status_col")}"><span class="status-pill ${invite.is_active ? "active" : "blocked"}">${status}</span></td>
