@@ -4,27 +4,32 @@ import os
 import secrets
 import base64
 import warnings
+import logging
+from contextlib import asynccontextmanager
 import re
 import bcrypt
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any, Iterator, Dict, List, Optional
 
-import fitz
+import pymupdf as fitz
 from bson import ObjectId
 from dotenv import load_dotenv
 from duckduckgo_search import DDGS
 from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jose import JWTError, jwt
 from openai import OpenAI
-from passlib.context import CryptContext
-from pydantic import BaseModel, EmailStr
-from pymongo import MongoClient
+from pydantic import BaseModel, EmailStr, Field
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.collection import Collection
+
+from app.demo import build_demo_router
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -36,28 +41,17 @@ APP_ENV = os.getenv("APP_ENV", os.getenv("ENV", "development")).lower().strip()
 IS_DEVELOPMENT = APP_ENV in {"dev", "development", "local"}
 
 
-def _get_required_or_default(name: str, default: Optional[str] = None, *, allow_default_in_dev: bool = False) -> str:
-    value = (os.getenv(name) or "").strip()
-    if value:
-        return value
-    if allow_default_in_dev and IS_DEVELOPMENT and default:
-        warnings.warn(f"{name} is not set. Using development default value.")
-        return default
-    if default and not allow_default_in_dev:
-        return default
-    raise RuntimeError(
-        f"Missing required environment variable: {name}. "
-        f"Expected .env at {DOTENV_PATH} (or export it in your shell)."
-    )
-
 JWT_SECRET = (os.getenv("JWT_SECRET") or os.getenv("APP_SECRET") or "").strip()
 if not JWT_SECRET and IS_DEVELOPMENT:
     warnings.warn("JWT_SECRET / APP_SECRET is not set. Using a temporary development secret.")
-    JWT_SECRET = "dev-insecure-jwt-secret-change-me"
+    JWT_SECRET = secrets.token_urlsafe(48)
 if not JWT_SECRET:
     raise RuntimeError(
         f"Missing JWT secret. Set JWT_SECRET (preferred) or APP_SECRET in {DOTENV_PATH}."
     )
+
+if not IS_DEVELOPMENT and (len(JWT_SECRET) < 32 or JWT_SECRET.startswith("REPLACE_")):
+    raise RuntimeError("Set a random JWT_SECRET of at least 32 characters in production.")
 
 APP_SECRET = JWT_SECRET
 JWT_ALGORITHM = "HS256"
@@ -72,17 +66,13 @@ if not MONGO_URI and IS_DEVELOPMENT:
     warnings.warn("MONGO_URI is not set. Using local MongoDB default for development.")
     MONGO_URI = "mongodb://localhost:27017"
 DATABASE_NAME = os.getenv("MONGO_DB_NAME", "ai_assistant")
-OPENAI_API_KEY = (
-    os.getenv("OPENAI_API_KEY")
-    or os.getenv("GH_TOKEN")
-    or os.getenv("GITHUB_TOKEN")
-)
+OPENAI_API_KEY = (os.getenv("OPENAI_API_KEY") or "").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://models.inference.ai.azure.com")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 DEFAULT_DAILY_LIMIT = int(os.getenv("DEFAULT_DAILY_LIMIT", "200"))
 MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "14000"))
-ALLOW_SELF_INVITE_CREATE = os.getenv("ALLOW_SELF_INVITE_CREATE", "false").lower() == "true"
-ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "")
+ALLOW_SELF_INVITE_CREATE = IS_DEVELOPMENT and os.getenv("ALLOW_SELF_INVITE_CREATE", "false").lower() == "true"
+DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
 
 COST_INPUT_PER_1K = float(os.getenv("COST_INPUT_PER_1K", "0.005"))
 COST_OUTPUT_PER_1K = float(os.getenv("COST_OUTPUT_PER_1K", "0.015"))
@@ -91,18 +81,45 @@ if not MONGO_URI:
     raise RuntimeError(
         f"MONGO_URI is required. Set it in {DOTENV_PATH} or export it before running the app."
     )
-if not OPENAI_API_KEY:
-    raise RuntimeError(
-        f"OPENAI_API_KEY is required (fallbacks: GH_TOKEN, GITHUB_TOKEN). "
-        f"Set one of them in {DOTENV_PATH}."
-    )
+if DEMO_MODE and not IS_DEVELOPMENT and (OPENAI_BASE_URL.rstrip("/") != "https://api.groq.com/openai/v1" or OPENAI_MODEL != "openai/gpt-oss-20b"):
+    raise RuntimeError("Deploy the public demo only with the configured Groq model.")
+if not IS_DEVELOPMENT and not COOKIE_SECURE:
+    raise RuntimeError("Production authentication requires HTTPS cookies.")
 
 
-app = FastAPI(title="dx0rx", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_indexes()
+    if DEMO_MODE:
+        init_demo()
+    yield
+
+
+app = FastAPI(title="dx0rx", version="1.1.0", lifespan=lifespan,
+              docs_url="/docs" if IS_DEVELOPMENT else None,
+              redoc_url="/redoc" if IS_DEVELOPMENT else None,
+              openapi_url="/openapi.json" if IS_DEVELOPMENT else None)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
-mongo_client = MongoClient(MONGO_URI)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, _error: RequestValidationError):
+    # Do not reflect submitted passwords, prompts or other body content.
+    return JSONResponse({"detail": "Check the input and try again."}, status_code=422)
+
+
+@app.middleware("http")
+async def response_security(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if not request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=4000, timeoutMS=6000)
 db = mongo_client[DATABASE_NAME]
 
 users_col: Collection = db.users
@@ -114,17 +131,16 @@ usage_col: Collection = db.usage_daily
 cost_col: Collection = db.api_costs
 uploaded_docs_col: Collection = db.session_documents
 
-password_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 bearer_security = HTTPBearer(auto_error=False)
 
-openai_client = OpenAI(base_url=OPENAI_BASE_URL, api_key=OPENAI_API_KEY)
+openai_client = OpenAI(base_url=OPENAI_BASE_URL, api_key=OPENAI_API_KEY, max_retries=0, timeout=20) if OPENAI_API_KEY and not OPENAI_API_KEY.startswith("REPLACE_") else None
 
 
 class RegisterPayload(BaseModel):
-    username: str
+    username: str = Field(min_length=2, max_length=50)
     email: EmailStr
-    password: str
-    invitation_code: str
+    password: str = Field(min_length=8, max_length=72)
+    invitation_code: str = Field(min_length=1, max_length=100)
 
 
 class LoginPayload(BaseModel):
@@ -133,9 +149,9 @@ class LoginPayload(BaseModel):
 
 
 class ChatPayload(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=4000)
     session_id: Optional[str] = None
-    use_web_search: bool = True
+    use_web_search: bool = False
 
 
 class NewInvitePayload(BaseModel):
@@ -232,28 +248,16 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 def hash_password(password: str) -> str:
-    try:
-        return password_context.hash(password)
-    except Exception:
-        return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    value = password.encode("utf-8")
+    if not 8 <= len(value) <= 72:
+        raise HTTPException(status_code=400, detail="Password must be 8 to 72 bytes.")
+    return bcrypt.hashpw(value, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    normalized_hash = (password_hash or "").strip()
-    if not normalized_hash:
-        return False
-
     try:
-        return password_context.verify(password, normalized_hash)
-    except Exception:
-        try:
-            if normalized_hash.startswith("$2"):
-                return bcrypt.checkpw(
-                    password.encode("utf-8"),
-                    normalized_hash.encode("utf-8"),
-                )
-        except Exception:
-            return False
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except (ValueError, AttributeError):
         return False
 
 
@@ -272,6 +276,8 @@ def get_current_user(token: Optional[str] = Depends(get_token_from_request)) -> 
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     payload = decode_access_token(token)
+    if not ObjectId.is_valid(payload.get("sub", "")):
+        raise HTTPException(status_code=401, detail="Invalid account token")
     user = users_col.find_one({"_id": ObjectId(payload["sub"])})
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
@@ -298,37 +304,17 @@ def ensure_indexes() -> None:
     uploaded_docs_col.create_index([("session_id", 1), ("user_id", 1)])
 
 
-ensure_indexes()
 
-
-def maybe_bootstrap_admin() -> None:
-    if not ADMIN_BOOTSTRAP_EMAIL:
-        return
-    user = users_col.find_one({"email": ADMIN_BOOTSTRAP_EMAIL.lower().strip()})
-    if user:
-        users_col.update_one({"_id": user["_id"]}, {"$set": {"role": "admin"}})
-
-
-maybe_bootstrap_admin()
-
-
-def validate_invitation_code(code: str) -> Dict[str, Any]:
-    invitation = invites_col.find_one({"code": code, "is_active": True})
-    if not invitation:
-        raise HTTPException(status_code=400, detail="Invalid invitation code")
-    expires_at = invitation.get("expires_at")
-    if is_expired_datetime(expires_at):
-        raise HTTPException(status_code=400, detail="Invitation code expired")
-    if invitation.get("uses", 0) >= invitation.get("max_uses", 1):
-        raise HTTPException(status_code=400, detail="Invitation code usage limit reached")
-    return invitation
-
-
-def apply_invitation_usage(invitation_id: ObjectId) -> None:
-    invites_col.update_one(
-        {"_id": invitation_id},
+def reserve_invitation(code: str) -> Dict[str, Any]:
+    invitation = invites_col.find_one_and_update(
+        {"code": code, "is_active": True,
+         "$or": [{"expires_at": None}, {"expires_at": {"$gt": utc_now()}}],
+         "$expr": {"$lt": ["$uses", "$max_uses"]}},
         {"$inc": {"uses": 1}, "$set": {"updated_at": utc_now()}},
     )
+    if not invitation:
+        raise HTTPException(400, "Invitation is invalid, expired or already used.")
+    return invitation
 
 
 def get_or_create_session(user_id: ObjectId, session_id: Optional[str], seed_text: str) -> Dict[str, Any]:
@@ -503,17 +489,18 @@ def consume_daily_credit(user: Dict[str, Any]) -> Dict[str, int]:
     date_key = utc_now().strftime("%Y-%m-%d")
     user_id = user["_id"]
     limit = int(user.get("daily_limit", DEFAULT_DAILY_LIMIT))
-    usage_col.update_one(
-        {"user_id": user_id, "date": date_key},
-        {"$inc": {"count": 1}, "$setOnInsert": {"created_at": utc_now()}},
-        upsert=True,
+    identity = {"user_id": user_id, "date": date_key}
+    try:
+        usage_col.update_one(identity, {"$setOnInsert": {"count": 0, "created_at": utc_now()}}, upsert=True)
+    except DuplicateKeyError:
+        pass
+    usage = usage_col.find_one_and_update(
+        {**identity, "count": {"$lt": limit}}, {"$inc": {"count": 1}},
+        return_document=ReturnDocument.AFTER,
     )
-    usage = usage_col.find_one({"user_id": user_id, "date": date_key}) or {"count": 0}
-    used = int(usage.get("count", 0))
-    if used > limit:
-        usage_col.update_one({"user_id": user_id, "date": date_key}, {"$inc": {"count": -1}})
+    if usage is None:
         raise HTTPException(status_code=429, detail=f"Daily credit limit reached ({limit}/day)")
-    return {"used": used, "limit": limit}
+    return {"used": int(usage["count"]), "limit": limit}
 
 
 def add_cost_usage(user_id: ObjectId, prompt_tokens: int, completion_tokens: int) -> None:
@@ -537,31 +524,33 @@ def add_cost_usage(user_id: ObjectId, prompt_tokens: int, completion_tokens: int
 
 @app.get("/", response_class=HTMLResponse)
 def root_page(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse("login.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="login.html", context={"demo_enabled": DEMO_MODE})
 
 
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse("register.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="register.html", context={"demo_enabled": DEMO_MODE})
 
 
 @app.get("/chat", response_class=HTMLResponse)
-def chat_page(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse("chat.html", {"request": request})
+def chat_page(request: Request, _user: Dict[str, Any] = Depends(get_current_user)) -> HTMLResponse:
+    return templates.TemplateResponse(request=request, name="chat.html", context={"demo_enabled": DEMO_MODE})
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_page(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse("admin.html", {"request": request})
+def admin_page(request: Request, _admin: Dict[str, Any] = Depends(get_admin_user)) -> HTMLResponse:
+    return templates.TemplateResponse(request=request, name="admin.html", context={"demo_enabled": DEMO_MODE})
 
 
 @app.post("/api/auth/register", response_model=AuthResponse)
 def register_user(payload: RegisterPayload, response: Response) -> Dict[str, Any]:
-    invitation = validate_invitation_code(payload.invitation_code.strip())
     existing_email = users_col.find_one({"email": payload.email.lower().strip()})
     if existing_email:
         raise HTTPException(status_code=409, detail="Email already exists")
-    existing_username = users_col.find_one({"username": payload.username.strip().lower()})
+    username = payload.username.strip()
+    if len(username) < 2:
+        raise HTTPException(400, "Username must be at least two characters.")
+    existing_username = users_col.find_one({"username": username})
     if existing_username:
         raise HTTPException(status_code=409, detail="Username already exists")
 
@@ -575,8 +564,12 @@ def register_user(payload: RegisterPayload, response: Response) -> Dict[str, Any
         "created_at": utc_now(),
         "updated_at": utc_now(),
     }
-    inserted = users_col.insert_one(user_document)
-    apply_invitation_usage(invitation["_id"])
+    invitation = reserve_invitation(payload.invitation_code.strip())
+    try:
+        inserted = users_col.insert_one(user_document)
+    except DuplicateKeyError:
+        invites_col.update_one({"_id": invitation["_id"]}, {"$inc": {"uses": -1}})
+        raise HTTPException(409, "Email or username already exists.") from None
 
     user_document["_id"] = inserted.inserted_id
     token = create_access_token(str(inserted.inserted_id), user_document["role"])
@@ -653,6 +646,10 @@ async def upload_session_files(
     files: List[UploadFile] = File(...),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if DEMO_MODE:
+        raise HTTPException(403, "File uploads are disabled on this demo deployment.")
+    if len(files) > 5:
+        raise HTTPException(413, "Upload up to five files at a time.")
     del session_id
     session = get_or_create_single_session(current_user["_id"], "الدردشة الرئيسية")
     target_session_id = session["_id"]
@@ -662,12 +659,20 @@ async def upload_session_files(
     latest_credits: Optional[Dict[str, int]] = None
 
     for file in files:
-        file_bytes = await file.read()
+        file_bytes = await file.read(10 * 1024 * 1024 + 1)
+        if len(file_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(413, "Each file must be 10 MB or less.")
         file_name = file.filename or "untitled"
 
         if is_image_upload(file):
+            if openai_client is None:
+                raise HTTPException(503, "No model is configured for image analysis.")
             latest_credits = consume_daily_credit(current_user)
-            vision_result = analyze_image_with_vision(file_bytes, file_name, file.content_type)
+            try:
+                vision_result = analyze_image_with_vision(file_bytes, file_name, file.content_type)
+            except Exception as error:
+                logging.getLogger(__name__).warning("Image analysis failed: %s", type(error).__name__)
+                raise HTTPException(502, "Image analysis is temporarily unavailable.") from None
             add_cost_usage(current_user["_id"], vision_result["prompt_tokens"], vision_result["completion_tokens"])
 
             user_notice = f"[تم رفع صورة: {file_name}]"
@@ -699,7 +704,10 @@ async def upload_session_files(
             analyses.append({"file_name": file_name, "analysis": vision_result["analysis"]})
             continue
 
-        extracted = read_uploaded_file_content(file_bytes, file_name)
+        try:
+            extracted = read_uploaded_file_content(file_bytes, file_name)
+        except (ValueError, RuntimeError):
+            raise HTTPException(400, "Could not read the uploaded file.") from None
         normalized = extracted.strip()
         if not normalized:
             continue
@@ -729,7 +737,13 @@ async def upload_session_files(
 
 
 @app.post("/api/chat/stream")
-async def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depends(get_current_user)) -> StreamingResponse:
+def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depends(get_current_user)) -> StreamingResponse:
+    if DEMO_MODE:
+        raise HTTPException(403, "Use the public demo to chat on this deployment.")
+    if openai_client is None:
+        raise HTTPException(503, "No model is configured. Set OPENAI_API_KEY on the server.")
+    if not payload.message.strip():
+        raise HTTPException(400, "Enter a message first.")
     credits = consume_daily_credit(current_user)
     session = get_or_create_single_session(current_user["_id"], payload.message)
     session_id = session["_id"]
@@ -752,7 +766,7 @@ async def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depen
 
     save_message(current_user["_id"], session_id, "user", payload.message)
 
-    async def event_generator() -> AsyncGenerator[str, None]:
+    def event_generator() -> Iterator[str]:
         assistant_reply_fragments: List[str] = []
         prompt_tokens = 0
         completion_tokens = 0
@@ -763,14 +777,15 @@ async def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depen
                 stream=True,
                 stream_options={"include_usage": True},
             )
-            for chunk in stream:
-                delta = chunk.choices[0].delta.content if chunk.choices and chunk.choices[0].delta else None
-                if delta:
-                    assistant_reply_fragments.append(delta)
-                    yield f"data: {json.dumps({'type': 'token', 'value': delta}, ensure_ascii=False)}\n\n"
-                if getattr(chunk, "usage", None):
-                    prompt_tokens = int(getattr(chunk.usage, "prompt_tokens", 0) or 0)
-                    completion_tokens = int(getattr(chunk.usage, "completion_tokens", 0) or 0)
+            with stream:
+                for chunk in stream:
+                    delta = chunk.choices[0].delta.content if chunk.choices and chunk.choices[0].delta else None
+                    if delta:
+                        assistant_reply_fragments.append(delta)
+                        yield f"data: {json.dumps({'type': 'token', 'value': delta}, ensure_ascii=False)}\n\n"
+                    if getattr(chunk, "usage", None):
+                        prompt_tokens = int(getattr(chunk.usage, "prompt_tokens", 0) or 0)
+                        completion_tokens = int(getattr(chunk.usage, "completion_tokens", 0) or 0)
 
             final_text = "".join(assistant_reply_fragments).strip()
             if not final_text:
@@ -796,9 +811,10 @@ async def stream_chat(payload: ChatPayload, current_user: Dict[str, Any] = Depen
             yield f"data: {json.dumps({'type': 'meta', 'used': credits['used'], 'limit': credits['limit'], 'session_id': str(session_id)}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
         except Exception as error:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(error)}, ensure_ascii=False)}\n\n"
+            logging.getLogger(__name__).warning("Model stream failed: %s", type(error).__name__)
+            yield 'data: {"type":"error","message":"The model is temporarily unavailable."}\n\n'
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(event_generator(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/admin/users")
@@ -1027,3 +1043,9 @@ def bootstrap_invite() -> Dict[str, Any]:
     }
     invites_col.insert_one(invite)
     return {"ok": True, "invite_code": code}
+
+demo_router, init_demo = build_demo_router(
+    db, templates, enabled=DEMO_MODE, secret=JWT_SECRET, secure=COOKIE_SECURE,
+    client=openai_client, model=OPENAI_MODEL, admin_dependency=get_admin_user,
+)
+app.include_router(demo_router)
