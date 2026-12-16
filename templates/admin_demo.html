@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Web Bot | Demo controls</title>
+  <link rel="stylesheet" href="/static/css/styles.css"><link rel="stylesheet" href="/static/css/demo.css">
+  <script src="/static/js/demo-admin.js" defer></script>
+</head>
+<body class="demo-page">
+  <main class="demo-panel">
+    <header class="demo-header"><p class="demo-kicker">ADMIN ONLY</p><h1>Demo controls</h1><p id="demo-summary" aria-live="polite">Loading usage…</p><p id="demo-last-error"></p></header>
+    <form id="demo-controls" class="demo-form">
+      <label for="demo-cap">Daily global cap (UTC)</label><input id="demo-cap" type="number" min="0" max="20" required disabled>
+      <label class="demo-checkbox"><input id="demo-paused" type="checkbox" disabled> Pause new requests</label>
+      <div class="demo-actions"><button type="submit" id="demo-save" disabled>Save controls</button><button type="button" id="demo-refresh">Refresh usage</button></div>
+    </form>
+    <p id="demo-admin-status" role="status" class="demo-status"></p>
+    <h2>Recent attempts</h2><ol id="demo-attempts"></ol>
+    <p><a href="/admin">Back to the main admin panel</a></p>
+  </main>
+</body>
+</html>
