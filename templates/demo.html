@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Web Bot | Try the live demo</title>
+  <link rel="stylesheet" href="/static/css/styles.css"><link rel="stylesheet" href="/static/css/demo.css">
+  <script src="/static/js/demo.js" defer></script>
+</head>
+<body class="demo-page">
+  <main class="demo-panel">
+    <header class="demo-header"><p class="demo-kicker">DX0RZ / PORTFOLIO DEMO</p><h1>AI Web Bot</h1>
+      <p>Send a message and watch the reply stream in. No account needed.</p>
+      <p class="demo-count" id="demo-count" data-used="{{ used }}" data-limit="{{ limit }}">{{ used }} / {{ limit }} demo messages used</p>
+    </header>
+    <section id="demo-transcript" class="demo-transcript" aria-label="Conversation" aria-live="polite">
+      <p class="demo-empty">Try asking for a short explanation, or send a message in Arabic.</p>
+    </section>
+    <form id="demo-form" class="demo-form">
+      <label for="demo-input">Your message</label>
+      <textarea id="demo-input" rows="3" maxlength="1000" required placeholder="Ask me something…" dir="auto"></textarea>
+      <button id="demo-send" type="submit">Send message</button>
+    </form>
+    <p id="demo-status" role="status" class="demo-status"></p>
+    <p class="demo-disclaimer">Text only. Each prompt is sent to the model provider. Please don't enter personal information. Messages aren't saved by this site or used as context for later prompts.</p>
+  </main>
+</body>
+</html>
