@@ -1,0 +1,20 @@
+.demo-page { margin: 0; padding: 2rem 1rem; min-height: 100vh; background: #07111e; color: #e3edf8; font: 1rem/1.55 system-ui, sans-serif; }
+.demo-panel { margin: 0 auto; max-width: 48rem; border: 1px solid #33475e; border-radius: 1rem; padding: clamp(1rem, 4vw, 2.5rem); background: #101e2f; }
+.demo-header h1 { font-size: clamp(2rem, 7vw, 3rem); line-height: 1.12; margin: .3rem 0 .6rem; }
+.demo-kicker { letter-spacing: .15em; font-size: .75rem; color: #a4ddfd; }
+.demo-count { color: #a4ddfd; font-weight: 600; }
+.demo-transcript { margin: 1rem 0; padding: .9rem; border: 1px solid #33475e; border-radius: .75rem; min-height: 6rem; display: grid; gap: .8rem; }
+.demo-empty, .demo-disclaimer { color: #9eb1c6; }
+.demo-disclaimer { font-size: .85rem; }
+.demo-message { border-radius: .5rem; padding: .6rem .8rem; background: #182c42; white-space: pre-wrap; overflow-wrap: anywhere; }
+.demo-message.guest { background: #21384f; }
+.demo-message span { display: block; color: #a4ddfd; font-size: .8rem; font-weight: 700; }
+.demo-form { display: grid; gap: .55rem; }
+.demo-form textarea, .demo-form input[type=number] { width: 100%; padding: .7rem; color: #e3edf8; background: #0a1726; border: 1px solid #506581; border-radius: .5rem; font: inherit; }
+.demo-form textarea { resize: vertical; }
+.demo-form button { min-height: 2.6rem; justify-self: start; padding: .4rem .9rem; border-radius: .5rem; border: 0; background: #a4ddfd; color: #092039; font: inherit; font-weight: 700; }
+.demo-form button:disabled { opacity: .55; cursor: not-allowed; }
+.demo-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.demo-checkbox { display: flex; align-items: center; gap: .5rem; }
+.demo-status { color: #ffe3a1; }
+.demo-panel a { color: #a4ddfd; }
